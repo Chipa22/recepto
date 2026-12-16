@@ -13,6 +13,10 @@ final case class RecipeContent(
     steps: List[String],
     cookingMinutes: Int,
     imageUrl: Option[String],
+    calories: Option[Int] = None,
+    difficulty: Option[String] = None,
+    category: Option[String] = None,
+    allergens: Option[List[String]] = None,
 ):
   def valid: Boolean =
     def validText(s: String, max: Int) =
@@ -23,6 +27,10 @@ final case class RecipeContent(
       steps,
       2000,
     ) &&
+    calories.forall(RecipeFilter.validCalories) &&
+    difficulty.forall(RecipeFilter.difficulties.contains) &&
+    category.forall(RecipeFilter.validLabel) &&
+    allergens.forall(RecipeFilter.validLabels) &&
     cookingMinutes >= 1 && cookingMinutes <= 1440 && imageUrl.forall { url =>
       url.length <= 2048 && scala.util
         .Try(new java.net.URI(url))
@@ -39,3 +47,34 @@ enum Swipe:
 
 enum Collection:
   case Feed, Favorites, Mine
+
+
+object RecipeFilter:
+  val difficulties = Set("easy", "medium", "hard")
+
+  def validCalories(kcal: Int): Boolean = kcal >= 0 && kcal <= 100000
+
+  def validLabel(s: String): Boolean =
+    !s.isBlank && s.length <= 64 && !s.contains('\u0000')
+
+  def validLabels(xs: List[String]): Boolean =
+    xs.size <= 32 && xs.forall(validLabel)
+
+
+final case class RecipeFilter(
+    ingredients: List[String],
+    maxMinutes: Option[Int],
+    minCalories: Option[Int],
+    maxCalories: Option[Int],
+    difficulty: Option[String],
+    category: Option[String],
+    excluded: List[String],
+):
+  import RecipeFilter.*
+
+  def valid: Boolean =
+    validLabels(ingredients) && validLabels(excluded) &&
+    maxMinutes.forall(n => n >= 1 && n <= 1440) &&
+    minCalories.forall(validCalories) && maxCalories.forall(validCalories) &&
+    minCalories.forall(lo => maxCalories.forall(hi => lo <= hi)) &&
+    difficulty.forall(difficulties.contains) && category.forall(validLabel)

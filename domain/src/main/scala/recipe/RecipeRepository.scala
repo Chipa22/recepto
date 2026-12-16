@@ -13,6 +13,7 @@ trait RecipeRepository[F[_]]:
   def list(
       user: UUID,
       collection: Collection,
+      filters: RecipeFilter,
       limit: Int,
       offset: Int,
   ): F[List[Recipe]]

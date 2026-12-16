@@ -26,6 +26,17 @@ final class RecipeController[F[_]: Functor](service: RecipeService[F]):
   private val recipe = "recipes" / path[UUID]("recipe")
   private val limit = query[Int]("limit").default(20)
   private val offset = query[Int]("offset").default(0)
+  private val filters = query[List[String]]("ingredient")
+    .description("Repeat to require all ingredient substrings.")
+    .and(query[Option[Int]]("max_minutes"))
+    .and(query[Option[Int]]("min_calories").description("kcal per serving"))
+    .and(query[Option[Int]]("max_calories").description("kcal per serving"))
+    .and(query[Option[String]]("difficulty").description("easy, medium or hard"))
+    .and(query[Option[String]]("category"))
+    .and(query[List[String]]("exclude_allergen")
+      .description("Repeat to exclude any listed allergen and unlabelled recipes."))
+    .mapTo[RecipeFilters]
+
   private val write = jsonBody[WriteRecipeRequest].example(
     WriteRecipeRequest(
       "Oatmeal",
@@ -33,6 +44,10 @@ final class RecipeController[F[_]: Functor](service: RecipeService[F]):
       List("Simmer for five minutes."),
       5,
       None,
+      Some(320),
+      Some("easy"),
+      Some("завтрак"),
+      Some(List("молоко")),
     ),
   )
 
@@ -76,33 +91,36 @@ final class RecipeController[F[_]: Functor](service: RecipeService[F]):
       .serverLogic { case (token, id) => respond(service.delete(id, token)) },
     base.get
       .in("me" / "recipes")
+      .in(filters)
       .in(limit)
       .in(offset)
       .out(jsonBody[RecipePage])
       .tag("Recipes")
       .name("ListMyRecipes")
       .summary("List recipes you published.")
-      .serverLogic { case (token, n, start) =>
-        respond(service.mine(n, start, token))
+      .serverLogic { case (token, f, n, start) =>
+        respond(service.mine(f, n, start, token))
       },
     base.get
       .in("feed")
+      .in(filters)
       .in(limit)
       .out(jsonBody[RecipePage])
       .tag("Swipes")
       .name("GetFeed")
       .summary("Get unseen recipes by other authors.")
-      .serverLogic { case (token, n) => respond(service.feed(n, token)) },
+      .serverLogic { case (token, f, n) => respond(service.feed(f, n, token)) },
     base.get
       .in("favorites")
+      .in(filters)
       .in(limit)
       .in(offset)
       .out(jsonBody[RecipePage])
       .tag("Swipes")
       .name("ListFavorites")
       .summary("List your likes, newest first.")
-      .serverLogic { case (token, n, start) =>
-        respond(service.favorites(n, start, token))
+      .serverLogic { case (token, f, n, start) =>
+        respond(service.favorites(f, n, start, token))
       },
     base.put
       .in(recipe / "swipe")

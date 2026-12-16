@@ -35,7 +35,7 @@ final class RecipeServiceImpl[F[_]: Sync: LoggerFactory](
   )
   private val invalid = error(
     InvalidRecipe,
-    "Check the title, ingredients, steps, cooking time and HTTPS image URL.",
+    "Check recipe fields, nutrition, difficulty, category and allergens.",
   )
 
   private def authenticated[A](
@@ -62,7 +62,14 @@ final class RecipeServiceImpl[F[_]: Sync: LoggerFactory](
       c.steps,
       c.cookingMinutes,
       c.imageUrl,
+      c.calories,
+      c.difficulty,
+      c.category,
+      c.allergens,
     )
+
+  private def normalize(value: String): String =
+    value.strip.toLowerCase(java.util.Locale.ROOT)
 
   private def content(r: WriteRecipeRequest) = RecipeContent(
     r.title.trim,
@@ -70,6 +77,10 @@ final class RecipeServiceImpl[F[_]: Sync: LoggerFactory](
     r.steps.map(_.trim),
     r.cookingMinutes,
     r.imageUrl.map(_.trim),
+    r.calories,
+    r.difficulty.map(normalize),
+    r.category.map(normalize),
+    r.allergens.map(_.map(normalize).distinct),
   )
 
   def create(
@@ -104,26 +115,38 @@ final class RecipeServiceImpl[F[_]: Sync: LoggerFactory](
 
   private def page(
       collection: Collection,
+      filters: RecipeFilters,
       limit: Int,
       offset: Int,
       token: String,
   ): Result[RecipePage] = authenticated(token) { user =>
-    if limit < 1 || limit > 50 || offset < 0 then
+    val filter = RecipeFilter(
+      filters.ingredient.map(normalize).distinct,
+      filters.maxMinutes,
+      filters.minCalories,
+      filters.maxCalories,
+      filters.difficulty.map(normalize),
+      filters.category.map(normalize),
+      filters.excludeAllergen.map(normalize).distinct,
+    )
+    if !filter.valid then
+      reject(error(InvalidFilter, "Invalid filter value or calorie range."))
+    else if limit < 1 || limit > 50 || offset < 0 then
       reject(error(InvalidPage, "Expected limit 1–50 and nonnegative offset."))
     else
       repo
-        .list(user, collection, limit + 1, offset)
+        .list(user, collection, filter, limit + 1, offset)
         .map(rows =>
           Right(RecipePage(rows.take(limit).map(resource), rows.size > limit)),
         )
   }
 
-  def feed(limit: Int, token: String): Result[RecipePage] =
-    page(Collection.Feed, limit, 0, token)
-  def mine(limit: Int, offset: Int, token: String): Result[RecipePage] =
-    page(Collection.Mine, limit, offset, token)
-  def favorites(limit: Int, offset: Int, token: String): Result[RecipePage] =
-    page(Collection.Favorites, limit, offset, token)
+  def feed(filters: RecipeFilters, limit: Int, token: String): Result[RecipePage] =
+    page(Collection.Feed, filters, limit, 0, token)
+  def mine(filters: RecipeFilters, limit: Int, offset: Int, token: String): Result[RecipePage] =
+    page(Collection.Mine, filters, limit, offset, token)
+  def favorites(filters: RecipeFilters, limit: Int, offset: Int, token: String): Result[RecipePage] =
+    page(Collection.Favorites, filters, limit, offset, token)
 
   def swipe(id: UUID, request: SwipeRequest, token: String): Result[Unit] =
     authenticated(token) { user =>
