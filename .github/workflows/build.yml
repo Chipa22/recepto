@@ -25,8 +25,12 @@ jobs:
           distribution: temurin
           java-version: "21"
           cache: sbt
-      - uses: sbt/setup-sbt@v1
-      - run: sbt scalafmtCheckAll test app/assembly
+      - name: Run Scala tests and build
+        run: |
+          launcher="$RUNNER_TEMP/sbt-launch.jar"
+          curl -fsSL --retry 4 https://repo.maven.apache.org/maven2/org/scala-sbt/sbt-launch/1.11.3/sbt-launch-1.11.3.jar -o "$launcher"
+          echo "b75bd072b009db0eae78272b4dc235e5c6b94eb14dbb6d8bfae450f2f08da716  $launcher" | sha256sum -c -
+          java -jar "$launcher" scalafmtCheckAll test app/assembly
       - name: Check Compose startup and OpenAPI
         run: |
           openssl ecparam -name prime256v1 -genkey -noout | openssl pkey -pubout > "$RUNNER_TEMP/public.pem"
