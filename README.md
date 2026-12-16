@@ -1,56 +1,124 @@
 # recepto
 
-Recipe publishing and discovery service for [autentigo](https://github.com/ASHGOLDOFFICIAL/autentigo) users.
+Бэкенд для приложения с рецептами. Пользователь публикует свои рецепты и листает чужие. Свайп вправо добавляет рецепт в избранное, влево — пропускает. Оба действия можно отменить.
 
-## Run locally
+Сервис написан на Scala 3. Данные хранятся в PostgreSQL. За регистрацию и вход отвечает [autentigo](https://github.com/ASHGOLDOFFICIAL/autentigo). Структура проекта и формат ошибок такие же, как в [rajtigo](https://github.com/ASHGOLDOFFICIAL/rajtigo).
 
-Copy `.env.example` to `.env`. Set `JWT_PUBLIC_KEY_PEM` to the public P-256 key from autentigo, preserving the PEM delimiters. A single line with literal `\n` separators works. Keep the signing key in autentigo. Match `JWT_ISSUER` and set `JWT_AUDIENCE` to one value in its `JWT_ACCESS_AUDIENCES` list (default `api`). Replace local database passwords before deployment.
+## Как запустить локально
+
+Понадобятся Docker с поддержкой Compose и открытый ключ из настроек `autentigo`. Для запросов к API нужен ещё и токен доступа. Если у вас уже есть действующий токен, запускать `autentigo` на своём компьютере не нужно.
+
+### 1. Подготовьте настройки
+
+В корне проекта скопируйте `.env.example` в `.env`. В PowerShell выполните
+
+```powershell
+Copy-Item .env.example .env
+```
+
+В Linux или macOS подойдёт `cp .env.example .env`.
+
+Откройте `.env` и заполните три переменные.
+
+| Переменная | Что указать |
+| --- | --- |
+| `JWT_PUBLIC_KEY_PEM` | Открытый ключ P-256 из `autentigo` целиком, включая строки `BEGIN PUBLIC KEY` и `END PUBLIC KEY`. Переносы строк можно заменить на `\n`. |
+| `JWT_ISSUER` | То же значение, что и в `autentigo`. По умолчанию `autentigo`. |
+| `JWT_AUDIENCE` | Одно значение из `JWT_ACCESS_AUDIENCES`. Если там указано `api,internal`, оставьте `api`. |
+
+Закрытый ключ остаётся в `autentigo`. Пароли базы из примера подходят только для локального запуска.
+
+### 2. Запустите сервис и базу
 
 ```sh
 docker compose up --build -d
+docker compose logs -f app
 ```
 
-PostgreSQL listens on host port 5434. Liquibase applies migrations on startup. Open [Swagger UI](http://localhost:8082/v1/docs/) or [OpenAPI YAML](http://localhost:8082/v1/docs/docs.yaml).
+При первом запуске Docker скачает образы и соберёт приложение. Liquibase создаст таблицы автоматически. Когда приложение запустится, откройте [Swagger UI](http://localhost:8082/v1/docs/). Чтобы выйти из просмотра логов, нажмите Ctrl+C. Контейнеры продолжат работать.
 
-## Try it with two accounts
+По умолчанию API доступен по адресу `http://localhost:8082/v1`, а PostgreSQL — на `localhost:5434`. Схему API можно скачать в [формате OpenAPI](http://localhost:8082/v1/docs/docs.yaml).
 
-Start with an empty database. In Swagger, authorize with the first user's access token and send this body to `POST /v1/recipes`.
+### 3. Опубликуйте первый рецепт
+
+Войдите в `autentigo` через `POST /v1/sessions` и скопируйте `access_token` из ответа. В Swagger UI сервиса `recepto` нажмите **Authorize** и вставьте токен без префикса `Bearer`.
+
+Откройте `POST /v1/recipes`, нажмите **Try it out**, вставьте пример и нажмите **Execute**.
 
 ```json
 {
-  "title": "Banana oatmeal",
-  "ingredients": ["50 g rolled oats", "200 ml milk", "1 banana"],
-  "steps": ["Simmer the oats in milk for five minutes.", "Slice the banana and stir it in."],
-  "cooking_minutes": 7
+  "title": "Банановые оладьи",
+  "ingredients": ["1 спелый банан", "1 яйцо", "3 ст. л. муки", "1 ч. л. масла"],
+  "steps": [
+    "Разомните банан вилкой.",
+    "Добавьте яйцо и муку, перемешайте.",
+    "Разогрейте масло на сковороде. Выкладывайте тесто ложкой и обжаривайте оладьи по 2 минуты с каждой стороны."
+  ],
+  "cooking_minutes": 15
 }
 ```
 
-Copy the returned `id`. Switch to the second user's access token. Call `GET /v1/feed`, then `PUT /v1/recipes/{id}/swipe` with `{"direction":"right"}`. The recipe moves from the feed to `GET /v1/favorites`. Send `DELETE /v1/recipes/{id}/swipe` to restore it.
+Скопируйте `id` из ответа. Свои рецепты вы увидите в `GET /v1/me/recipes`. **В ленте показываются только чужие рецепты**, поэтому после первой публикации она может остаться пустой.
 
-## API
+### 4. Попробуйте свайпы
 
-All operations below use the `/v1` prefix and `Authorization: Bearer <access_token>`. The service verifies the ES256 signature, token type (`at+jwt`), issuer, audience, timestamps and UUID subject. Each authenticated user can publish and read recipes. Only the author can edit or delete a recipe. Ownership is checked in SQL. There are no moderator grants or calls to rajtigo.
+В Swagger UI смените токен на токен второго пользователя. Откройте `GET /v1/feed` и найдите оладьи.
 
-| Method | Path | Result |
+В `PUT /v1/recipes/{recipe}/swipe` подставьте сохранённый `id` в поле `recipe`. В теле запроса передайте
+
+```json
+{"direction": "right"}
+```
+
+Рецепт исчезнет из ленты и появится в `GET /v1/favorites`. Если отправить `left` вместо `right`, рецепт исчезнет и из избранного. Чтобы вернуть карточку в ленту, выполните `DELETE /v1/recipes/{recipe}/swipe`.
+
+### Как остановить сервис
+
+```sh
+docker compose down
+```
+
+Рецепты и свайпы сохранятся в томе PostgreSQL. Для следующего запуска достаточно `docker compose up -d`.
+
+## Справочник API
+
+Все пути начинаются с `/v1`. При запросах вне Swagger UI передавайте заголовок `Authorization: Bearer <access_token>`. Параметр `{recipe}` — UUID рецепта.
+
+| Метод | Путь | Действие |
 | --- | --- | --- |
-| POST | /recipes | Publish and return the recipe |
-| GET | /recipes/{id} | Read a recipe |
-| PUT | /recipes/{id} | Replace a recipe using the same body as POST |
-| DELETE | /recipes/{id} | Delete the recipe and associated swipes |
-| GET | /me/recipes | List your recipes, newest first |
-| GET | /feed | List unseen recipes from other authors, newest first |
-| PUT | /recipes/{id}/swipe | Set direction to `right` (like) or `left` (skip) |
-| DELETE | /recipes/{id}/swipe | Undo either decision |
-| GET | /favorites | List your likes, most recent first |
+| GET | `/feed` | Получить карточки, которые пользователь ещё не оценил |
+| GET | `/favorites` | Посмотреть избранное, начиная с последних лайков |
+| GET | `/me/recipes` | Посмотреть свои публикации |
+| POST | `/recipes` | Опубликовать рецепт |
+| GET | `/recipes/{recipe}` | Открыть рецепт |
+| PUT | `/recipes/{recipe}` | Заменить свой рецепт целиком. Формат такой же, как при создании |
+| DELETE | `/recipes/{recipe}` | Удалить свой рецепт и все связанные с ним свайпы |
+| PUT | `/recipes/{recipe}/swipe` | Поставить лайк или пропустить рецепт |
+| DELETE | `/recipes/{recipe}/swipe` | Отменить свайп |
 
-Lists return `recipes` and `has_more`. Pass `limit` (1–50, default 20). Favorites and own recipes also accept `offset` (default 0). Fetch the next feed batch after swiping. Unswiped cards stay in the feed. A repeated swipe in the same direction preserves the original ordering.
+Списки возвращают массив `recipes` и признак `has_more`. Параметр `limit` задаёт размер страницы от 1 до 50 рецептов, по умолчанию 20. В избранном и своих публикациях можно указать `offset` — сколько записей пропустить. Например, `GET /v1/favorites?limit=10&offset=10` вернёт вторую десятку.
 
-Titles allow 1–150 characters. Supply 1–100 ingredients (up to 250 characters each), 1–100 steps (up to 2000 characters each), and 1–1440 cooking minutes. Optional `image_url` accepts an HTTPS URL up to 2048 characters.
+В ленте достаточно повторить запрос после свайпов. Карточка остаётся в ленте, пока пользователь не выберет направление. Повторный лайк не создаёт дубликат.
 
-Writes with no response body return 204. Invalid input returns 400, invalid tokens return 401, missing recipes and disallowed ownership actions return 404.
+### Ограничения
 
-## Build
+| Поле | Допустимые значения |
+| --- | --- |
+| `title` | От 1 до 150 символов |
+| `ingredients` | От 1 до 100 ингредиентов, до 250 символов каждый |
+| `steps` | От 1 до 100 шагов, до 2000 символов каждый |
+| `cooking_minutes` | Целое число от 1 до 1440 |
+| `image_url` | Необязательная HTTPS-ссылка на фото, до 2048 символов |
 
-Use JDK 21 and sbt 1.11.3. Run `sbt app/assembly` to build the executable JAR. To launch with `sbt app/run`, start PostgreSQL and export the environment variables from your local configuration first.
+### Что означает код ответа
 
-The module layout, shared errors and migration runner follow [rajtigo](https://github.com/ASHGOLDOFFICIAL/rajtigo/tree/c4fbbb9). Token handling follows [autentigo](https://github.com/ASHGOLDOFFICIAL/autentigo/tree/f5db580).
+- **204** — действие выполнено. При свайпе и удалении тело ответа пустое.
+- **400** — проверьте поля рецепта, направление свайпа и параметры страницы.
+- **401** — проверьте срок действия `access_token`, открытый ключ и настройки JWT. Токены `id_token` и `refresh_token` для запросов к рецептам не подходят.
+- **404** — рецепт не найден или действие для вас недоступно. Например, редактировать и удалять рецепт может только автор.
+
+## Сборка без Docker
+
+Для сборки нужны JDK 21 и sbt 1.11.3. Команда `sbt app/assembly` создаёт исполняемый JAR в `target/scala-3.3.6/`.
+
+Для запуска через `sbt app/run` сначала запустите PostgreSQL и задайте переменные из `.env` в окружении процесса. Проверьте `POSTGRES_URL`, особенно если база работает на стандартном порту 5432. В примере для Docker указан порт 5434.
