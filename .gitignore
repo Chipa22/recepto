@@ -19,3 +19,6 @@ temp/
 
 ### Secrets ###
 .env
+stack/.env
+stack/*.pem
+stack/backups/

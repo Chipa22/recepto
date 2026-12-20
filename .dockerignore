@@ -3,3 +3,7 @@
 .env
 .idea
 .bsp
+
+stack/.env
+stack/*.pem
+stack/backups/

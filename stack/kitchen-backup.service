@@ -1,0 +1,11 @@
+[Unit]
+Description=Kitchen PostgreSQL backups
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/kitchen/recepto/stack
+ExecStart=/bin/sh /opt/kitchen/recepto/stack/backup.sh
+UMask=0077
+TimeoutStartSec=2h

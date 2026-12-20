@@ -1,6 +1,7 @@
 name: kitchen
 
 x-db: &db
+  restart: unless-stopped
   image: postgres:17.5-alpine3.22
   depends_on:
     init: {condition: service_completed_successfully}
@@ -11,6 +12,7 @@ x-db: &db
     retries: 40
 
 x-app: &app
+  restart: unless-stopped
   entrypoint: ["/bin/sh", "/stack/start.sh"]
   command: ["java", "-jar", "/usr/app/app.jar"]
   healthcheck:
@@ -38,13 +40,6 @@ services:
       - rights-secrets:/secrets/rajtigo
       - recipe-secrets:/secrets/recepto
 
-  mail:
-    image: axllent/mailpit:v1.27.8
-    ports: ["127.0.0.1:8025:8025"]
-    environment:
-      MP_SMTP_AUTH_ACCEPT_ANY: "1"
-      MP_SMTP_AUTH_ALLOW_INSECURE: "1"
-
   auth-db:
     <<: *db
     environment:
@@ -58,11 +53,10 @@ services:
   autentigo:
     <<: *app
     build:
-      context: "https://github.com/Chipa22/autentigo.git#178552ad1624deac62f66819a220209e0e9cef8e"
+      context: ../../autentigo
     ports: ["127.0.0.1:8080:8080"]
     depends_on:
       auth-db: {condition: service_healthy}
-      mail: {condition: service_started}
     volumes:
       - ./start.sh:/stack/start.sh:ro
       - verification:/verification:ro
@@ -75,11 +69,12 @@ services:
       POSTGRES_URL: jdbc:postgresql://auth-db:5432/autentigo
       JWT_ACCESS_AUDIENCES: api,internal
       JWT_ID_AUDIENCES: web
-      SMTP_HOST: mail
-      SMTP_PORT: "1025"
-      SMTP_USERNAME: local
-      SMTP_PASSWORD: local
-      SMTP_FROM_ADDRESS: kitchen@example.com
+      SMTP_REQUIRE_TLS: "true"
+      SMTP_HOST: "${SMTP_HOST:?Set SMTP_HOST in stack/.env}"
+      SMTP_PORT: "${SMTP_PORT:-587}"
+      SMTP_USERNAME: "${SMTP_USERNAME:?Set SMTP_USERNAME in stack/.env}"
+      SMTP_PASSWORD: "${SMTP_PASSWORD:?Set SMTP_PASSWORD in stack/.env}"
+      SMTP_FROM_ADDRESS: "${SMTP_FROM_ADDRESS:?Set SMTP_FROM_ADDRESS in stack/.env}"
 
   rights-db:
     <<: *db
@@ -94,7 +89,7 @@ services:
   rajtigo:
     <<: *app
     build:
-      context: "https://github.com/Chipa22/rajtigo.git#0ef966195c3cfaa8b651ee15a39bb5c81dead111"
+      context: ../../rajtigo
     ports: ["127.0.0.1:8081:8081"]
     depends_on:
       rights-db: {condition: service_healthy}
