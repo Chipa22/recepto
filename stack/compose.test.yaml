@@ -1,0 +1,23 @@
+services:
+  autentigo:
+    ports: !reset []
+    environment:
+      SMTP_HOST: regression
+      SMTP_PORT: "18525"
+      SMTP_USERNAME: fake
+      SMTP_PASSWORD: fake
+      SMTP_FROM_ADDRESS: test@example.com
+      SMTP_REQUIRE_TLS: "false"
+  regression:
+    image: python:3.13-alpine
+    volumes:
+      - ./regression.py:/test.py:ro
+    command: ["python", "/test.py"]
+    depends_on:
+      autentigo: {condition: service_healthy}
+      rajtigo: {condition: service_healthy}
+      recepto: {condition: service_healthy}
+  rajtigo:
+    ports: !reset []
+  recepto:
+    ports: !reset []
