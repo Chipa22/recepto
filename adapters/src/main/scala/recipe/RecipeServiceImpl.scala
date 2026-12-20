@@ -88,7 +88,7 @@ final class RecipeServiceImpl[F[_]: Sync: LoggerFactory](
       token: String,
   ): Result[RecipeResource] = authenticated(token) { user =>
     val c = content(request)
-    if !c.valid then reject(invalid)
+    if request.allergens.exists(_.size > 32) || !c.valid then reject(invalid)
     else
       Sync[F]
         .delay(Recipe(UUID.randomUUID(), user, c))
@@ -105,7 +105,7 @@ final class RecipeServiceImpl[F[_]: Sync: LoggerFactory](
       token: String,
   ): Result[RecipeResource] = authenticated(token) { user =>
     val r = Recipe(id, user, content(request))
-    if !r.content.valid then reject(invalid)
+    if request.allergens.exists(_.size > 32) || !r.content.valid then reject(invalid)
     else repo.update(r).map(ok => Either.cond(ok, resource(r), missing))
   }
 

@@ -20,7 +20,7 @@ final case class RecipeContent(
 ):
   def valid: Boolean =
     def validText(s: String, max: Int) =
-      s.nonEmpty && s.length <= max && !s.contains('\u0000') && !s.isBlank
+      s.nonEmpty && s.codePointCount(0, s.length) <= max && !s.contains('\u0000') && !s.isBlank
     def validList(xs: List[String], max: Int) =
       xs.nonEmpty && xs.size <= 100 && xs.forall(validText(_, max))
     validText(title, 150) && validList(ingredients, 250) && validList(
@@ -32,11 +32,13 @@ final case class RecipeContent(
     category.forall(RecipeFilter.validLabel) &&
     allergens.forall(RecipeFilter.validLabels) &&
     cookingMinutes >= 1 && cookingMinutes <= 1440 && imageUrl.forall { url =>
-      url.length <= 2048 && scala.util
+      url.codePointCount(0, url.length) <= 2048 && scala.util
         .Try(new java.net.URI(url))
         .toOption
         .exists(u =>
-          u.getScheme == "https" && u.getHost != null && u.getUserInfo == null,
+          "https".equalsIgnoreCase(u.getScheme) && u.getHost != null &&
+            u.getUserInfo == null && !u.getRawAuthority.endsWith(":") &&
+            (u.getPort == -1 || (u.getPort >= 1 && u.getPort <= 65535)),
         )
     }
 
@@ -55,7 +57,7 @@ object RecipeFilter:
   def validCalories(kcal: Int): Boolean = kcal >= 0 && kcal <= 100000
 
   def validLabel(s: String): Boolean =
-    !s.isBlank && s.length <= 64 && !s.contains('\u0000')
+    !s.isBlank && s.codePointCount(0, s.length) <= 64 && !s.contains('\u0000')
 
   def validLabels(xs: List[String]): Boolean =
     xs.size <= 32 && xs.forall(validLabel)
